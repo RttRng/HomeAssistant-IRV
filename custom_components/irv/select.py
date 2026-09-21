@@ -10,8 +10,9 @@ from .peripheral import Peripheral
 class IRVSGReadySelect(SelectEntity):
     """Desired-state select for an SGReady peripheral.
 
-    Options are the peripheral's own 4 label strings, published verbatim
-    as the MQTT command (matches irv_lib.py's SGReady.command()).
+    The UI shows the peripheral's own 4 labels, but the MQTT command is
+    the hardcoded 'X:Y' state (0:0, 0:1, 1:0, 1:1), so renaming labels
+    never changes the wire format.
     """
 
     def __init__(self, handler, peripheral: Peripheral, device_info):
@@ -24,17 +25,16 @@ class IRVSGReadySelect(SelectEntity):
         self._attr_name = peripheral.name.replace("_", " ").title()
         self._attr_unique_id = f"irv_{peripheral.board}_{peripheral.name}_select"
 
-        self._attr_options = [
-            opt
-            for opt in (
-                peripheral.value00,
-                peripheral.value01,
-                peripheral.value10,
-                peripheral.value11,
-            )
-            if opt is not None
-        ]
-        self._state: str | None = None  # unknown until set or restored
+        pairs = (
+            ("0:0", peripheral.value00),
+            ("0:1", peripheral.value01),
+            ("1:0", peripheral.value10),
+            ("1:1", peripheral.value11),
+        )
+        self._label_to_raw = {label: raw for raw, label in pairs if label is not None}
+        self._raw_to_label = {raw: label for raw, label in pairs if label is not None}
+        self._attr_options = list(self._label_to_raw)
+        self._state: str | None = None  # label; unknown until set or restored
 
     @property
     def current_option(self):
@@ -43,15 +43,21 @@ class IRVSGReadySelect(SelectEntity):
     async def async_added_to_hass(self):
         await super().async_added_to_hass()
         saved = self.handler.get_saved_state(self)
-        if saved in self._attr_options:  # ignore if labels were renamed
+        # Saved value is the raw "X:Y" (new) or a label (older versions).
+        if saved in self._raw_to_label:
+            self._state = self._raw_to_label[saved]
+        elif saved in self._attr_options:
             self._state = saved
 
     async def async_publish_state(self):
         if self._state is None:
             return
+        raw = self._label_to_raw.get(self._state)
+        if raw is None:
+            return
         await self.handler.publish(
             self._mqtt_topic,
-            self._state,
+            raw,
             retain=True,
             qos=2,
             state_key=self.unique_id,
@@ -61,7 +67,6 @@ class IRVSGReadySelect(SelectEntity):
         self._state = option
         self.async_write_ha_state()
         await self.async_publish_state()
-
 
 class IRVSwitchSelect(SelectEntity):
     """Named-state view of a switch's desired state.
