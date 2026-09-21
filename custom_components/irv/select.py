@@ -10,9 +10,9 @@ from .peripheral import Peripheral
 class IRVSGReadySelect(SelectEntity):
     """Desired-state select for an SGReady peripheral.
 
-    The UI shows the peripheral's own 4 labels, but the MQTT command is
-    the hardcoded 'X:Y' state (0:0, 0:1, 1:0, 1:1), so renaming labels
-    never changes the wire format.
+    Options are the peripheral's own 4 label strings, published verbatim
+    as the MQTT command (matches irv_lib.py's SGReady.command(), which
+    looks for each label inside the payload).
     """
 
     def __init__(self, handler, peripheral: Peripheral, device_info):
@@ -25,16 +25,18 @@ class IRVSGReadySelect(SelectEntity):
         self._attr_name = peripheral.name.replace("_", " ").title()
         self._attr_unique_id = f"irv_{peripheral.board}_{peripheral.name}_select"
 
-        pairs = (
-            ("0:0", peripheral.value00),
-            ("0:1", peripheral.value01),
-            ("1:0", peripheral.value10),
-            ("1:1", peripheral.value11),
-        )
-        self._label_to_raw = {label: raw for raw, label in pairs if label is not None}
-        self._raw_to_label = {raw: label for raw, label in pairs if label is not None}
-        self._attr_options = list(self._label_to_raw)
-        self._state: str | None = None  # label; unknown until set or restored
+        # Order matches the firmware's (state1, state2): 00, 01, 10, 11
+        options = []
+        for opt in (
+            peripheral.value00,
+            peripheral.value01,
+            peripheral.value10,
+            peripheral.value11,
+        ):
+            if opt is not None and opt not in options:
+                options.append(opt)
+        self._attr_options = options
+        self._state: str | None = None  # unknown until set or restored
 
     @property
     def current_option(self):
@@ -43,27 +45,23 @@ class IRVSGReadySelect(SelectEntity):
     async def async_added_to_hass(self):
         await super().async_added_to_hass()
         saved = self.handler.get_saved_state(self)
-        # Saved value is the raw "X:Y" (new) or a label (older versions).
-        if saved in self._raw_to_label:
-            self._state = self._raw_to_label[saved]
-        elif saved in self._attr_options:
+        if saved in self._attr_options:  # ignore if labels were renamed
             self._state = saved
 
     async def async_publish_state(self):
         if self._state is None:
             return
-        raw = self._label_to_raw.get(self._state)
-        if raw is None:
-            return
         await self.handler.publish(
             self._mqtt_topic,
-            raw,
+            self._state,  # the label itself, e.g. "11"
             retain=True,
             qos=2,
             state_key=self.unique_id,
         )
 
     async def async_select_option(self, option: str):
+        if option not in self._attr_options:
+            return
         self._state = option
         self.async_write_ha_state()
         await self.async_publish_state()
