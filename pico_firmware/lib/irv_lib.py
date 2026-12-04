@@ -2,7 +2,7 @@ import os
 import ssl
 import gc
 from machine import Pin, Timer, reset, WDT, SoftI2C, deepsleep, lightsleep
-from umqtt.robust import MQTTClient
+from ws_mqtt import WSMQTTClient as MQTTClient
 from bme280_float import BME280
 from ds18x20 import DS18X20
 from onewire import OneWire

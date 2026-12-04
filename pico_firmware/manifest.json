@@ -4,6 +4,7 @@
     {"name":"settings.json","path":""},
     {"name":"irv_lib.py","path":"lib/"},
     {"name":"log_lib.py","path":"lib/"},
+    {"name":"ws_mqtt.py","path":"lib/"},
     {"name":"config.json","path":"branches/borek/"},
     {"name":"config.json","path":"branches/kotel/"},
     {"name":"config.json","path":"branches/obyvak/"},
