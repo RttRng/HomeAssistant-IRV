@@ -199,14 +199,22 @@ def main_loop():
     
 
     global mqtt, got_ping
-    timer_report = Timer()
-    timer_report.init(period=config["SETTINGS"]["PERIODIC_SEND_MS"], mode=Timer.PERIODIC, callback=cb_report)
-    timer_reset = Timer()
-    timer_reset.init(period=config["SETTINGS"]["PERIODIC_RESET_MS"], mode=Timer.PERIODIC, callback=cb_reset)
-    timer_sub = Timer()
-    timer_sub.init(period=config["SETTINGS"]["PERIODIC_SUBSCRIBE_MS"], mode=Timer.PERIODIC, callback=cb_sub)
-    timer_ping = Timer()
-    timer_ping.init(period=config["SETTINGS"]["PERIODIC_PING_MS"],mode=Timer.PERIODIC,callback=cb_ping)
+    if(config["SETTINGS"]["PERIODIC_SEND_MS"]>0):
+        timer_report = Timer()
+        timer_report.init(period=config["SETTINGS"]["PERIODIC_SEND_MS"], mode=Timer.PERIODIC, callback=cb_report)
+    
+    if(config["SETTINGS"]["PERIODIC_RESET_MS"]>0):
+        timer_reset = Timer()
+        timer_reset.init(period=config["SETTINGS"]["PERIODIC_RESET_MS"], mode=Timer.PERIODIC, callback=cb_reset)
+    
+    if(config["SETTINGS"]["PERIODIC_SUBSCRIBE_MS"]>0):
+        timer_sub = Timer()
+        timer_sub.init(period=config["SETTINGS"]["PERIODIC_SUBSCRIBE_MS"], mode=Timer.PERIODIC, callback=cb_sub)
+    
+    if(config["SETTINGS"]["PERIODIC_PING_MS"]>0):
+        timer_ping = Timer()
+        timer_ping.init(period=config["SETTINGS"]["PERIODIC_PING_MS"],mode=Timer.PERIODIC,callback=cb_ping)
+    
     logger.print("Reporting state")
     mqtt.report_state()
     logger.wdt.feed()
