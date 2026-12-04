@@ -255,6 +255,7 @@ class MQTT:
         self.credentials = credentials
         self.config = config
         self.logger.wdt.feed()
+        last_err = None
         for attempt in range(max_attempts):
             self.logger.wdt.feed()
             try:
@@ -272,10 +273,11 @@ class MQTT:
                 self.logger.print("Connected to broker")
                 return
             except Exception as e:
+                last_err = e
                 self.logger.print(f"MQTT connection failed (attempt {attempt + 1}):", e)
                 sleep(2)
 
-        raise Exception("Failed to connect to MQTT after multiple attempts")
+        raise Exception("MQTT connect failed: " + repr(last_err))
 
     def subscribe_list(self,subscribe): 
                 for topic in subscribe:

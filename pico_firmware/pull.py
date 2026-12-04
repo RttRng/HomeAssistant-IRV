@@ -29,7 +29,19 @@ def update(version, config, logger):
 
         channel = _channel(config)
         channel_url = base_url + channel + "/"
-        headers = {"X-API-KEY": key}
+        # Identify this board to the server (shows up in update_log.csv).
+        # Read from identity.txt rather than logger.name: in rescue mode the
+        # logger hasn't been given a name yet, but identity.txt is always there.
+        try:
+            with open("identity.txt", "r") as f:
+                board = f.read().strip()
+        except OSError:
+            board = "unknown"
+        headers = {
+            "X-API-KEY": key,
+            "X-Board": board,
+            "X-Version": str(version.get("version", "unknown")),
+        }
 
         logger.wdt.feed()
         response = urequests.get(channel_url + "version.json", headers=headers)

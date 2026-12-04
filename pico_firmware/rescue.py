@@ -55,7 +55,15 @@ def _safe(fn, default="unknown"):
         return default
 
 
-def _collect_diagnostics(reason, error, version):
+def _channel_of(config):
+    """Same rule as pull._channel(): what the board actually updates from."""
+    try:
+        ch = config["SETTINGS"]["CHANNEL"]
+    except Exception:
+        return "unknown"
+    return ch if ch in ("stable", "unstable") else "tested"
+
+def _collect_diagnostics(reason, error, version,channel):
     """Gather everything useful for triaging a rescue-mode boot.
 
     Kept as a flat dict of str -> str so it can be turned straight into a
@@ -69,6 +77,7 @@ def _collect_diagnostics(reason, error, version):
     diag["reason"] = reason
     diag["error"] = str(error)[:120]
     diag["version"] = str(version.get("version", "unknown"))
+    diag["channel"] = channel
     diag["crash_count"] = str(_safe(read_crash_count, 0))
 
     diag["reset_cause"] = _safe(lambda: str(machine.reset_cause()))
@@ -164,7 +173,7 @@ def _send_ping(base_url, key, board, ping_id, fields):
     resp.close()
 
 
-def _ping_distress(reason, error, version):
+def _ping_distress(reason, error, version,channel):
     # Fields per request, chosen to keep each ping about as short as the
     # original 4-field (board/version/reason/error) payload.
     CHUNK_SIZE = 4
@@ -181,7 +190,7 @@ def _ping_distress(reason, error, version):
         return
 
     ping_id = _next_ping_id()
-    diag = _collect_diagnostics(reason, error, version)
+    diag = _collect_diagnostics(reason, error, version,channel)
     chunks = _chunk_dict(diag, CHUNK_SIZE)
 
     for fields in chunks:
@@ -233,7 +242,7 @@ def run(logger,reason="unknown", error=""):
     logger.wdt.feed()
     if _connect_wifi(logger,wifi_config):
         logger.wdt.feed()
-        _ping_distress(reason, error, version)
+        _ping_distress(reason, error, version,_channel_of(config))
         logger.wdt.feed()
         try:
             logger.wdt.feed()

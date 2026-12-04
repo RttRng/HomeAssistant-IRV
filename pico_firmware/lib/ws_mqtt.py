@@ -87,10 +87,13 @@ class WSSocket:
             hdr = ustruct.pack("!BBH", 0x80 | opcode, 0x80 | 126, n)
         else:
             hdr = ustruct.pack("!BBQ", 0x80 | opcode, 0x80 | 127, n)
+        out = bytearray(hdr)
+        out += m
         p = bytearray(data)
         for i in range(n):
             p[i] ^= m[i & 3]
-        self._send(hdr + m + p)
+        out += p
+        self._send(out)
 
     def _readexact(self, n):
         out = b""
@@ -137,6 +140,8 @@ class WSSocket:
 
     # ---- socket interface used by umqtt ----------------------------
     def write(self, buf, sz=None):
+        if isinstance(buf, str):     # umqtt writes client_id/user/pass as str
+            buf = buf.encode()
         data = buf if sz is None else buf[:sz]
         self._frame(0x2, data)
         return len(data)
@@ -146,7 +151,7 @@ class WSSocket:
             if not self._pump():
                 return None          # non-blocking, nothing (more) yet
         out = bytes(self._buf[:n])
-        del self._buf[:n]
+        self._buf = self._buf[n:]    # MicroPython bytearray has no `del buf[:n]`
         return out
 
     def setblocking(self, flag):
