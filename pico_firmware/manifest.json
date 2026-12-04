@@ -11,8 +11,9 @@
     {"name":"config.json","path":"branches/koupelna/"},
     {"name":"config.json","path":"branches/mirosov/"},
     {"name":"config.json","path":"branches/test/"},
+    {"name":"config.json","path":"branches/budik/"},
     {"name":"primary.py","path":""},
     {"name":"version.json","path":""}
 ],
- "dirs":["lib","lib/umqtt","branches","branches/borek","branches/kotel","branches/obyvak","branches/koupelna","branches/mirosov","branches/test"]
+ "dirs":["lib","lib/umqtt","branches","branches/borek","branches/budik","branches/kotel","branches/obyvak","branches/koupelna","branches/mirosov","branches/test"]
 }
