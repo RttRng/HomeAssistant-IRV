@@ -54,7 +54,7 @@ TOPIC_I = {"CHECK":b'check',
            }
 TOPIC_I_LIST = [x for x in TOPIC_I.values()]
 TOPIC_O = {"CHECK":b'status',
-           "REPORT":bytes(name_base,"utf-8"),
+           "REPORT":bytes('data/'+name_base,"utf-8"),
            "PING":b'ping',
            "DISCOVER":bytes('discovery/'+name_base,"utf-8")
            }
@@ -79,6 +79,13 @@ for p in config["PERIPHERALS"]:
         inverted1=p["INVERTED1"], inverted2=p["INVERTED2"],value11=p["VALUE11"],value00=p["VALUE00"],value10=p["VALUE10"],value01=p["VALUE01"])
         peripherals.append(sgready)
         TOPIC_I_LIST.append(bytes(sgready.get_topic(),"utf-8"))
+    if p["TYPE"]=="BUTTON":
+        b = Button(pin=p["PIN"],name=p["NAME"],logger=logger,inverted=p["INVERTED"],pull_up=p["PULL_UP"],debounce=p["DEBOUNCE"])
+        peripherals.append(b)
+    if p["TYPE"]=="PWM":
+        pwm = PWM(pin=p["PIN"],name=p["NAME"],logger=logger,inverted=p["INVERTED"],frequency=p["FREQUENCY"])
+        peripherals.append(pwm)
+        TOPIC_I_LIST.append(bytes(sw.get_topic(),"utf-8"))
 
 logger.print(f"Initialized {len(peripherals)} peripherals: {[p.name for p in peripherals]}")
 
@@ -194,6 +201,7 @@ def main_loop():
     logger.led.on()
     connect_best_wifi(logger=logger,credentials=config["WIFI"],max_attempts=5)
     mqtt = MQTT(logger=logger,credentials=config["MQTT"],callback=mqtt_callback,peripherals=peripherals,config=config,topics_o=TOPIC_O,topics_i=TOPIC_I,max_attempts=5)
+    Button.mqtt = mqtt
     mqtt.subscribe_list(TOPIC_I_LIST)
     mqtt.discover()
     

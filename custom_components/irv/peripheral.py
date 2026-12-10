@@ -17,6 +17,10 @@ from .const import (
     TYPE_SENSOR,
     TYPE_SGREADY,
     TYPE_BINARYSENSOR,
+    TYPE_BUTTON,
+    TYPE_PWM,
+    PWM_MODE_NORMAL,
+    PWM_MODE_SWEEP,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -46,6 +50,11 @@ class Peripheral:
     value01: str | None = None
     value10: str | None = None
     value11: str | None = None
+
+    # PWM
+    mode: str | None = None
+    sweepup: str | None = None
+    sweepdown: str | None = None
 
     @property
     def key(self) -> tuple[str, str]:
@@ -104,6 +113,43 @@ def parse_discovery_payload(board: str, data: dict) -> list[Peripheral]:
                     value_on=raw.get("VALUEON"),
                     value_off=raw.get("VALUEOFF"),
                 )
+            )
+            continue
+
+        if ptype == TYPE_PWM:
+            mode = str(raw.get("MODE") or PWM_MODE_NORMAL).upper()
+            if mode not in (PWM_MODE_NORMAL, PWM_MODE_SWEEP):
+                _LOGGER.warning(
+                    "IRV: unknown PWM MODE '%s' for %s/%s, using NORMAL",
+                    mode,
+                    board,
+                    name,
+                )
+                mode = PWM_MODE_NORMAL
+
+            p = Peripheral(
+                board=board,
+                ptype=ptype,
+                name=name,
+                pin=raw.get("PIN"),
+                unit="%",
+                mode=mode,
+                value_on=raw.get("VALUEON"),
+                value_off=raw.get("VALUEOFF"),
+            )
+            if mode == PWM_MODE_SWEEP:
+                # These four double as the button names.
+                p.value_on = p.value_on or "On"
+                p.value_off = p.value_off or "Off"
+                p.sweepup = raw.get("SWEEPUP") or "Up"
+                p.sweepdown = raw.get("SWEEPDOWN") or "Down"
+            peripherals.append(p)
+            continue
+
+        if ptype == TYPE_BUTTON:
+            # One-shot trigger: no state, no value labels.
+            peripherals.append(
+                Peripheral(board=board, ptype=ptype, name=name, pin=raw.get("PIN"))
             )
             continue
 

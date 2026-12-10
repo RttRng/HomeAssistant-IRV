@@ -65,6 +65,24 @@ class IRVSwitch(SwitchEntity):
         await self.async_publish_state()
 
 
+class IRVPWMSwitch(IRVSwitch):
+    """On/off gate for a NORMAL-mode PWM peripheral.
+
+    Publishes nothing itself: the paired IRVPWMNumber decides what goes
+    on the wire (0 when off, the slider value when on).
+    """
+
+    async def async_publish_state(self):
+        if self._state is None:
+            return
+        await self.handler.remember(
+            self.unique_id, "true" if self._state else "false"
+        )
+        num = self.handler.entities.get(self.peripheral.key, {}).get("number")
+        if num is not None:
+            await num.async_publish_state()
+
+
 async def async_setup_entry(hass, entry, async_add_entities):
     handler = hass.data[DOMAIN]["handler"]
     handler.add_switch_entities = async_add_entities

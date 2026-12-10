@@ -1,14 +1,15 @@
 import os
 import ssl
 import gc
-from machine import Pin, Timer, reset, WDT, SoftI2C, deepsleep, lightsleep
+from machine import Pin, Timer, reset, WDT, SoftI2C, deepsleep, lightsleep, PWM as HWPWM
 from ws_mqtt import WSMQTTClient as MQTTClient
 from bme280_float import BME280
 from ds18x20 import DS18X20
 from onewire import OneWire
+from micropython import schedule
 import json
 import network
-from time import sleep
+from time import sleep, ticks_ms, ticks_diff
 from log_lib import * 
 
 def read_json(file:str):
@@ -67,9 +68,9 @@ class Bme280:
 class Switch:
     def __init__(self, pin,name,logger,inverted=False,valueOn="1",valueOff="0"):
         self.logger = logger
-        self.pin = Pin(pin,mode=Pin.OUT,pull=Pin.PULL_DOWN,value=0)
+        self.pin = Pin(pin,mode=Pin.OUT,pull=Pin.PULL_DOWN,value=inverted)
         self.name = name
-        self.state = 0
+        self.state = inverted
         self.inverted = inverted
         self.valueOn = valueOn
         self.valueOff = valueOff
@@ -204,6 +205,106 @@ class SGReady:
             if self.value10 in msg:
                 self.set(1,0)
 
+class Button:
+    """Publishes "Pressed" to notification/<logger>/<name>.
+
+    pull_up=True,  inverted=False: internal pull-up, pressed = pin shorted to GND
+                                   (the repurposed PC reset button case, the default)
+    pull_up=False, inverted=False: internal pull-down, pressed = pin pulled to VCC
+    pull_up=True,  inverted=True:  internal pull-up, press detected on the rising edge
+    pull_up=False, inverted=True:  internal pull-down, press detected on the falling edge
+    """
+    mqtt = None  # set once from main: Button.mqtt = mqtt
+
+    def __init__(self, pin, name, logger, inverted=False, pull_up=True, debounce_ms=50):
+        self.logger = logger
+        self.name = name
+        self.inverted = inverted
+        self.debounce_ms = debounce_ms
+        self._last = 0
+        self._cb = self._publish  # preallocated, safe to use inside the IRQ
+        self.pin = Pin(pin, mode=Pin.IN, pull=(Pin.PULL_UP if pull_up else Pin.PULL_DOWN))
+        falling = (not inverted and pull_up) or (inverted and not pull_up)
+        self.pin.irq(handler=self._irq,
+                     trigger=(Pin.IRQ_FALLING if falling else Pin.IRQ_RISING))
+
+    def _irq(self, pin):
+        # Interrupt context: no network, no allocation. Debounce, then defer.
+        now = ticks_ms()
+        if ticks_diff(now, self._last) < self.debounce_ms:
+            return
+        self._last = now
+        try:
+            schedule(self._cb, None)
+        except RuntimeError:
+            pass  # schedule queue full, drop the press
+
+    def _publish(self, _):
+        if Button.mqtt is None:
+            return
+        try:
+            self.logger.increment_out()
+            Button.mqtt.client.publish(self.get_topic(), "Pressed")
+        except Exception as e:
+            self.logger.print("Failed to publish button press:", e)
+
+    def get_topic(self):
+        return 'notification/' + self.logger.name + "/" + self.name
+
+    def report(self):
+        return {}
+
+    def command(self, topic, msg):
+        pass
+
+
+class PWM:
+    """PWM output, value is a percentage 0-100 received on the control topic.
+
+    inverted=True means the pin is pulled high at 0% (off) and low at 100%.
+    """
+
+    def __init__(self, pin, name, logger, inverted=False, frequency=5000):
+        self.logger = logger
+        self.name = name
+        self.inverted = inverted
+        self.state = 0
+        self.pwm = HWPWM(Pin(pin, Pin.OUT), freq=frequency, duty_u16=0)
+        self._apply(0)
+
+    def get_topic(self):
+        return 'control/' + self.logger.name + "/" + self.name
+
+    def get(self):
+        return self.state
+
+    def _apply(self, percent):
+        duty = 100 - percent if self.inverted else percent
+        self.pwm.duty_u16(duty * 65535 // 100)
+
+    def set(self, value):
+        try:
+            value = int(float(value))
+        except (ValueError, TypeError):
+            self.logger.print("Invalid PWM value for " + self.name + ": " + str(value))
+            return
+        value = max(0, min(100, value))
+        self.logger.print("Switching " + self.name + " to " + str(value))
+        self._apply(value)
+        self.state = value
+
+    def report(self):
+        self.logger.print("Reporting state for", self.name)
+        return {self.name: {"value": str(self.state), "unit": "%"}}
+
+    def command(self, topic, msg):
+        if topic != self.get_topic():
+            return
+        if isinstance(msg, bytes):
+            msg = msg.decode()
+        msg = msg.strip()
+        self.logger.print("PWM:" + topic + ":" + msg)
+        self.set(msg)
 
 def connect_best_wifi(logger,credentials,max_attempts=5):
     logger.wdt.feed()

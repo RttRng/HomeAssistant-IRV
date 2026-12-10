@@ -5,7 +5,7 @@ from homeassistant.helpers.typing import ConfigType
 from .const import DOMAIN
 from .mqtt_handler import IRVMQTTHandler
 
-PLATFORMS = ["sensor", "binary_sensor", "switch", "button", "select"]
+PLATFORMS = ["sensor", "binary_sensor", "switch", "button", "select", "event", "number"]
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType):

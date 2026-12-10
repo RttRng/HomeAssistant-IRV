@@ -26,9 +26,14 @@ from .const import (
     TYPE_SENSOR,
     TYPE_SGREADY,
     TYPE_BINARYSENSOR,
+    TYPE_BUTTON,
+    TYPE_PWM,
+    PWM_MODE_SWEEP,
+    PWM_SWEEP_COMMANDS,
     IMPLICIT_SENSORS,
     board_from_discovery_topic,
     correction_key,
+    data_topic,
 )
 from .peripheral import Peripheral, parse_discovery_payload
 
@@ -83,7 +88,7 @@ class IRVMQTTHandler:
         # boards we've already subscribed a report-topic listener for
         self.known_boards: set[str] = set()
 
-        # (board, peripheral_name) -> {"sensor"/"binary_sensor"/"label_sensor"/"switch"/"select": entity}
+        # (board, peripheral_name) -> {"sensor"/"binary_sensor"/"label_sensor"/"switch"/"select"/"event"/"number": entity}
         self.entities: dict[tuple[str, str], dict[str, object]] = {}
 
         # board -> status binary_sensor entity (online/offline heartbeat)
@@ -96,6 +101,9 @@ class IRVMQTTHandler:
         self.add_binary_sensor_entities = None
         self.add_switch_entities = None
         self.add_select_entities = None
+        self.add_event_entities = None
+        self.add_number_entities = None
+        self.add_button_entities = None
 
         # Persistent storage for user-set outputs (switches, selects)
         self.store = Store(hass, 1, "irv_state.json")
@@ -209,6 +217,12 @@ class IRVMQTTHandler:
             entity.unique_id, self.saved_state.get(entity.entity_id)
         )
 
+    async def remember(self, key, value):
+        """Persist a desired-state value without publishing anything."""
+        if self.saved_state.get(key) != value:
+            self.saved_state[key] = value
+            await self.save_state()
+
     async def publish(self, topic, payload, qos=0, retain=False, state_key=None):
         if state_key is not None and self.saved_state.get(state_key) != payload:
             self.saved_state[state_key] = payload
@@ -221,11 +235,11 @@ class IRVMQTTHandler:
 
     async def send_all_controls(self):
         """Re-publish the desired state of every control entity
-        (switches and SGReady selects), same qos/retain as on change.
+        (switches, SGReady selects and PWM numbers), same qos/retain as on change.
         Entities with no known desired state are skipped.
         """
         for ents in list(self.entities.values()):
-            for kind in ("switch", "select"):
+            for kind in ("switch", "select", "number"):
                 ent = ents.get(kind)
                 if ent is None or ent.hass is None:
                     continue
@@ -332,7 +346,7 @@ class IRVMQTTHandler:
         is_new_board = board not in self.known_boards
         if is_new_board:
             self.known_boards.add(board)
-            await mqtt.async_subscribe(self.hass, board, self._make_report_callback(board))
+            await mqtt.async_subscribe(self.hass, data_topic(board), self._make_report_callback(board))
 
         known = self.peripherals.setdefault(board, {})
         new_peripherals = [p for p in peripherals if p.name not in known]
@@ -363,10 +377,17 @@ class IRVMQTTHandler:
         from .binary_sensor import IRVBinarySensor
         from .switch import IRVSwitch
         from .select import IRVSGReadySelect, IRVSwitchSelect
+        from .event import IRVButtonEvent
+        from .number import IRVPWMNumber
+        from .button import IRVPWMCommandButton
+        from .switch import IRVPWMSwitch
         sensors = []
         binaries = []
         switches = []
         selects = []
+        events = []
+        numbers = []
+        buttons = []
 
         for p in peripherals:
             if p.ptype == TYPE_SENSOR:
@@ -415,6 +436,49 @@ class IRVMQTTHandler:
                 self._register_entity(p, "raw_sensor", raw_ent)
                 sensors.append(raw_ent)
 
+            elif p.ptype == TYPE_PWM:
+                # Actual duty cycle, reported on data/<board>.
+                sens = IRVSensor(self, p, device_info)
+                self._register_entity(p, "sensor", sens)
+                sensors.append(sens)
+
+                # Derived from the reported value: On when > 0.
+                bin_ent = IRVBinarySensor(self, p, device_info)
+                self._register_entity(p, "binary_sensor", bin_ent)
+                binaries.append(bin_ent)
+
+                label_ent = IRVLabelSensor(self, p, device_info)
+                self._register_entity(p, "label_sensor", label_ent)
+                sensors.append(label_ent)
+
+                if p.mode == PWM_MODE_SWEEP:
+                    for attr, command in PWM_SWEEP_COMMANDS:
+                        btn = IRVPWMCommandButton(self, p, device_info, attr, command)
+                        self._register_entity(p, f"button_{command.lower()}", btn)
+                        buttons.append(btn)
+                else:
+                    num = IRVPWMNumber(self, p, device_info)
+                    self._register_entity(p, "number", num)
+                    numbers.append(num)
+
+                    # Registered as "pwm_switch" (not "switch") so that
+                    # send_all_controls re-sends once, via the number.
+                    sw = IRVPWMSwitch(self, p, device_info)
+                    self._register_entity(p, "pwm_switch", sw)
+                    switches.append(sw)
+
+                    sw_select = IRVSwitchSelect(self, p, device_info, sw)
+                    self._register_entity(p, "switch_select", sw_select)
+                    selects.append(sw_select)
+
+            elif p.ptype == TYPE_BUTTON:
+                # One-shot trigger fired by notification/<board>/<name>.
+                # No state, and it subscribes to its own topic, so it is
+                # not part of the data/<board> report handling.
+                ev = IRVButtonEvent(self, p, device_info)
+                self._register_entity(p, "event", ev)
+                events.append(ev)
+
             else:
                 _LOGGER.warning("IRV: no entity mapping for peripheral type '%s' (%s/%s)", p.ptype, board, p.name)
 
@@ -426,6 +490,12 @@ class IRVMQTTHandler:
             self.add_switch_entities(switches)
         if selects and self.add_select_entities:
             self.add_select_entities(selects)
+        if numbers and self.add_number_entities:
+            self.add_number_entities(numbers)
+        if buttons and self.add_button_entities:
+            self.add_button_entities(buttons)
+        if events and self.add_event_entities:
+            self.add_event_entities(events)
 
     # -------------------------------------------------------------------
     # STATE REPORT HANDLING
@@ -448,6 +518,11 @@ class IRVMQTTHandler:
             unit = entry.get("unit")
             label = entry.get("label")
 
+            p = self.peripherals.get(board, {}).get(name)
+            if p is not None and p.ptype == TYPE_PWM:
+                self._handle_pwm_report(p, ents, value, unit)
+                continue
+
             if label is not None:
                 bin_ent = ents.get("binary_sensor")
                 if bin_ent:
@@ -464,6 +539,27 @@ class IRVMQTTHandler:
                 sensor_ent = ents.get("sensor")
                 if sensor_ent:
                     sensor_ent.update_value(value, unit)
+
+    def _handle_pwm_report(self, p: Peripheral, ents, value, unit):
+        """PWM report: numeric duty cycle; On/Off is derived (> 0)."""
+        sensor_ent = ents.get("sensor")
+        if sensor_ent:
+            sensor_ent.update_value(value, unit)
+
+        try:
+            is_on = float(value) > 0
+        except (TypeError, ValueError):
+            return
+
+        bin_ent = ents.get("binary_sensor")
+        if bin_ent:
+            bin_ent.update_value(is_on)
+
+        label_ent = ents.get("label_sensor")
+        if label_ent:
+            label_ent.update_value(
+                (p.value_on or "On") if is_on else (p.value_off or "Off")
+            )
 
     # -------------------------------------------------------------------
     # STATUS (heartbeat) + PING

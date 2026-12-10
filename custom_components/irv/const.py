@@ -12,6 +12,8 @@ TOPIC_STATUS = "status"
 TOPIC_PING = "ping"
 TOPIC_PONG = "pong/"
 TOPIC_CONTROL_PREFIX = "control"
+TOPIC_DATA_PREFIX = "data"
+TOPIC_NOTIFICATION_PREFIX = "notification"
 
 
 def discovery_topic(board: str) -> str:
@@ -22,6 +24,18 @@ def discovery_topic(board: str) -> str:
 def control_topic(board: str, name: str) -> str:
     """Return the control topic for a peripheral, e.g. 'control/kotel/rele'."""
     return f"{TOPIC_CONTROL_PREFIX}/{board}/{name}"
+
+
+def data_topic(board: str) -> str:
+    """Return the sensor-data topic a board reports on, e.g. 'data/kotel'."""
+    return f"{TOPIC_DATA_PREFIX}/{board}"
+
+
+def notification_topic(board: str, name: str) -> str:
+    """Return the one-shot trigger topic for a BUTTON peripheral,
+    e.g. 'notification/kotel/zvonek'.
+    """
+    return f"{TOPIC_NOTIFICATION_PREFIX}/{board}/{name}"
 
 
 def board_from_discovery_topic(topic: str) -> str | None:
@@ -46,6 +60,20 @@ def correction_key(board: str, name: str) -> str:
 TYPE_SWITCH = "SWITCH"
 TYPE_BINARYSENSOR = "BINARYSENSOR"
 TYPE_SGREADY = "SGREADY"
+TYPE_BUTTON = "BUTTON"
+TYPE_PWM = "PWM"
+
+# PWM discovery MODE values
+PWM_MODE_NORMAL = "NORMAL"
+PWM_MODE_SWEEP = "SWEEP"
+
+# SWEEP mode: (Peripheral attribute holding the button label, command sent)
+PWM_SWEEP_COMMANDS = (
+    ("value_on", "ON"),
+    ("value_off", "OFF"),
+    ("sweepup", "UP"),
+    ("sweepdown", "DOWN"),
+)
 TYPE_DHT = "DHT"
 TYPE_BME = "BME280"
 

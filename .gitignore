@@ -2,3 +2,4 @@ publish_release.py
 promote_channel.py
 releases/
 rescue_log.csv
+update_log.csv
