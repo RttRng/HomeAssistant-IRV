@@ -80,12 +80,12 @@ for p in config["PERIPHERALS"]:
         peripherals.append(sgready)
         TOPIC_I_LIST.append(bytes(sgready.get_topic(),"utf-8"))
     if p["TYPE"]=="BUTTON":
-        b = Button(pin=p["PIN"],name=p["NAME"],logger=logger,inverted=p["INVERTED"],pull_up=p["PULL_UP"],debounce=p["DEBOUNCE"])
+        b = Button(pin=p["PIN"],name=p["NAME"],logger=logger,inverted=p["INVERTED"],pull_up=p["PULL_UP"],debounce_ms=p["DEBOUNCE"])
         peripherals.append(b)
     if p["TYPE"]=="PWM":
         pwm = PWM(pin=p["PIN"],name=p["NAME"],logger=logger,inverted=p["INVERTED"],frequency=p["FREQUENCY"])
         peripherals.append(pwm)
-        TOPIC_I_LIST.append(bytes(sw.get_topic(),"utf-8"))
+        TOPIC_I_LIST.append(bytes(pwm.get_topic(),"utf-8"))
 
 logger.print(f"Initialized {len(peripherals)} peripherals: {[p.name for p in peripherals]}")
 

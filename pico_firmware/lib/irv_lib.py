@@ -411,7 +411,7 @@ class MQTT:
             self.logger.print(json.dumps(report))
             self.logger.increment_out()
             self.client.publish(self.topics_o["REPORT"],json.dumps(report))
-            self.logger.print("Reported state")
+            self.logger.print("Reported state to "+self.topics_o["REPORT"])
             sleep(3)
         except Exception as e:
             self.logger.print("Failed to publish state:", e)

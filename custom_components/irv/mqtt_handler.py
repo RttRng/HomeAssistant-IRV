@@ -28,8 +28,6 @@ from .const import (
     TYPE_BINARYSENSOR,
     TYPE_BUTTON,
     TYPE_PWM,
-    PWM_MODE_SWEEP,
-    PWM_SWEEP_COMMANDS,
     IMPLICIT_SENSORS,
     board_from_discovery_topic,
     correction_key,
@@ -379,7 +377,6 @@ class IRVMQTTHandler:
         from .select import IRVSGReadySelect, IRVSwitchSelect
         from .event import IRVButtonEvent
         from .number import IRVPWMNumber
-        from .button import IRVPWMCommandButton
         from .switch import IRVPWMSwitch
         sensors = []
         binaries = []
@@ -387,7 +384,6 @@ class IRVMQTTHandler:
         selects = []
         events = []
         numbers = []
-        buttons = []
 
         for p in peripherals:
             if p.ptype == TYPE_SENSOR:
@@ -451,25 +447,19 @@ class IRVMQTTHandler:
                 self._register_entity(p, "label_sensor", label_ent)
                 sensors.append(label_ent)
 
-                if p.mode == PWM_MODE_SWEEP:
-                    for attr, command in PWM_SWEEP_COMMANDS:
-                        btn = IRVPWMCommandButton(self, p, device_info, attr, command)
-                        self._register_entity(p, f"button_{command.lower()}", btn)
-                        buttons.append(btn)
-                else:
-                    num = IRVPWMNumber(self, p, device_info)
-                    self._register_entity(p, "number", num)
-                    numbers.append(num)
+                num = IRVPWMNumber(self, p, device_info)
+                self._register_entity(p, "number", num)
+                numbers.append(num)
 
-                    # Registered as "pwm_switch" (not "switch") so that
-                    # send_all_controls re-sends once, via the number.
-                    sw = IRVPWMSwitch(self, p, device_info)
-                    self._register_entity(p, "pwm_switch", sw)
-                    switches.append(sw)
+                # Registered as "pwm_switch" (not "switch") so that
+                # send_all_controls re-sends once, via the number.
+                sw = IRVPWMSwitch(self, p, device_info)
+                self._register_entity(p, "pwm_switch", sw)
+                switches.append(sw)
 
-                    sw_select = IRVSwitchSelect(self, p, device_info, sw)
-                    self._register_entity(p, "switch_select", sw_select)
-                    selects.append(sw_select)
+                sw_select = IRVSwitchSelect(self, p, device_info, sw)
+                self._register_entity(p, "switch_select", sw_select)
+                selects.append(sw_select)
 
             elif p.ptype == TYPE_BUTTON:
                 # One-shot trigger fired by notification/<board>/<name>.
@@ -492,8 +482,6 @@ class IRVMQTTHandler:
             self.add_select_entities(selects)
         if numbers and self.add_number_entities:
             self.add_number_entities(numbers)
-        if buttons and self.add_button_entities:
-            self.add_button_entities(buttons)
         if events and self.add_event_entities:
             self.add_event_entities(events)
 

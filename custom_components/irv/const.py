@@ -63,17 +63,6 @@ TYPE_SGREADY = "SGREADY"
 TYPE_BUTTON = "BUTTON"
 TYPE_PWM = "PWM"
 
-# PWM discovery MODE values
-PWM_MODE_NORMAL = "NORMAL"
-PWM_MODE_SWEEP = "SWEEP"
-
-# SWEEP mode: (Peripheral attribute holding the button label, command sent)
-PWM_SWEEP_COMMANDS = (
-    ("value_on", "ON"),
-    ("value_off", "OFF"),
-    ("sweepup", "UP"),
-    ("sweepdown", "DOWN"),
-)
 TYPE_DHT = "DHT"
 TYPE_BME = "BME280"
 
