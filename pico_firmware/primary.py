@@ -138,8 +138,11 @@ def mqtt_callback(topic, msg):
                 
 
         else:
+            me=False
             for p in peripherals:
-                p.command(topic.decode(),msg.decode())
+                me = me or p.command(topic.decode(),msg.decode())
+            if me:
+                mqtt.report_state()
 
 
 def to_do_reset():

@@ -11,6 +11,14 @@ TOPIC_DISCOVERY_PREFIX = "discovery/"
 TOPIC_STATUS = "status"
 TOPIC_PING = "ping"
 TOPIC_PONG = "pong/"
+TOPIC_LOOPBACK = "irv/loopback"
+
+# Broker loopback: how often to send the test message (seconds).
+LOOPBACK_INTERVAL_S = 30
+
+# After (re)load, wait this long for the retained discovery messages to
+# create the entities before asking the boards for check + data.
+REFRESH_DELAY_S = 3
 TOPIC_CONTROL_PREFIX = "control"
 TOPIC_DATA_PREFIX = "data"
 TOPIC_NOTIFICATION_PREFIX = "notification"
@@ -98,9 +106,7 @@ IMPLICIT_SENSORS = {
 # -----------------------------------------------------------------------
 
 BUTTONS = [
-    ("Check", "check", "ALL"),
     ("Data", "give", "ALL"),
-    ("Goodbye", "status", "goodbye"),
     ("Reset", "reset", "ALL"),
     ("Update", "update", "ALL"),
 ]

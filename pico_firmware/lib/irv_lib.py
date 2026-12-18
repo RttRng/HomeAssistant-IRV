@@ -6,7 +6,6 @@ from ws_mqtt import WSMQTTClient as MQTTClient
 from bme280_float import BME280
 from ds18x20 import DS18X20
 from onewire import OneWire
-from micropython import schedule
 import json
 import network
 from time import sleep, ticks_ms, ticks_diff
@@ -41,7 +40,7 @@ class DHT:
         self.logger.print("Reporting temperature for",self.name)
         return {self.name:{"value":str(self.get_temp()),"unit":"C"}}
     def command(self,topic,msg):
-        pass
+        return False
 class Bme280:
     def __init__(self, sda, scl,name,logger):
         self.logger = logger
@@ -64,13 +63,13 @@ class Bme280:
                 self.name+"/vlhkost":{"value":str(data[2]),"unit":"%"},
                 self.name+"/rosny_bod":{"value":str(data[3]),"unit":"C"}}
     def command(self, topic, msg):
-        pass
+        return False
 class Switch:
     def __init__(self, pin,name,logger,inverted=False,valueOn="1",valueOff="0"):
         self.logger = logger
         self.pin = Pin(pin,mode=Pin.OUT,pull=Pin.PULL_DOWN,value=inverted)
         self.name = name
-        self.state = inverted
+        self.state = 1 if inverted else 0
         self.inverted = inverted
         self.valueOn = valueOn
         self.valueOff = valueOff
@@ -96,6 +95,10 @@ class Switch:
                 self.set(0)
             if "true" in msg:
                 self.set(1)
+            return True
+        return False
+
+
 class BinarySensor:
     def __init__(self, pin,name,logger,inverted=False,valueOn="1",valueOff="0"):
         self.logger = logger
@@ -113,7 +116,7 @@ class BinarySensor:
         self.logger.print("Reporting state for",self.name)
         return {self.name:{"value":str(self.get()),"label":label}}
     def command(self, topic, msg):
-        pass
+        return False
 class KIT:
     def __init__(self,pins,name,logger):
         from machine import reset_cause
@@ -150,7 +153,7 @@ class KIT:
         self.update_lcd()
         return {}
     def command(self, topic, msg):
-        pass
+        return False
 class SGReady:
     def __init__(self, pin1, pin2,name,logger,inverted1=False, inverted2=False,value11="11",value00="00",value10="10",value01="01"):
         self.logger = logger
@@ -204,6 +207,8 @@ class SGReady:
                 self.set(1,1)
             if self.value10 in msg:
                 self.set(1,0)
+            return True
+        return False
 
 class Button:
     """Publishes "Pressed" to notification/<logger>/<name>.
@@ -231,13 +236,15 @@ class Button:
     def _irq(self, pin):
         # Interrupt context: no network, no allocation. Debounce, then defer.
         now = ticks_ms()
+        self.logger.print("IRQ, diff: "+str(ticks_diff(now, self._last)))
         if ticks_diff(now, self._last) < self.debounce_ms:
             return
         self._last = now
         try:
-            schedule(self._cb, None)
-        except RuntimeError:
-            pass  # schedule queue full, drop the press
+            self._cb(None)
+        except Exception as e:
+            self.logger.print("IRQ, fail: "+str(e))
+            pass  
 
     def _publish(self, _):
         if Button.mqtt is None:
@@ -245,6 +252,7 @@ class Button:
         try:
             self.logger.increment_out()
             Button.mqtt.client.publish(self.get_topic(), "Pressed")
+            self.logger.print("Pressed")
         except Exception as e:
             self.logger.print("Failed to publish button press:", e)
 
@@ -255,7 +263,7 @@ class Button:
         return {}
 
     def command(self, topic, msg):
-        pass
+        return False
 
 
 class PWM:
@@ -299,12 +307,13 @@ class PWM:
 
     def command(self, topic, msg):
         if topic != self.get_topic():
-            return
+            return False
         if isinstance(msg, bytes):
             msg = msg.decode()
         msg = msg.strip()
         self.logger.print("PWM:" + topic + ":" + msg)
         self.set(msg)
+        return True
 
 def connect_best_wifi(logger,credentials,max_attempts=5):
     logger.wdt.feed()
@@ -411,7 +420,7 @@ class MQTT:
             self.logger.print(json.dumps(report))
             self.logger.increment_out()
             self.client.publish(self.topics_o["REPORT"],json.dumps(report))
-            self.logger.print("Reported state to "+self.topics_o["REPORT"])
+            self.logger.print("Reported state to "+str(self.topics_o["REPORT"]))
             sleep(3)
         except Exception as e:
             self.logger.print("Failed to publish state:", e)

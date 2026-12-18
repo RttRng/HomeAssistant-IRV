@@ -3,3 +3,4 @@ promote_channel.py
 releases/
 rescue_log.csv
 update_log.csv
+ship_update.py

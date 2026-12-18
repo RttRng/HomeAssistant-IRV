@@ -8,15 +8,19 @@ so entity history is never lost even if a peripheral disappears.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
+import uuid
 
 from homeassistant.components import mqtt
 from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.storage import Store
 
 from .const import (
+    REFRESH_DELAY_S,
+    TOPIC_LOOPBACK,
     DOMAIN,
     TOPIC_DISCOVERY_WILDCARD,
     TOPIC_PING,
@@ -102,6 +106,16 @@ class IRVMQTTHandler:
         self.add_event_entities = None
         self.add_number_entities = None
         self.add_button_entities = None
+
+        # MQTT unsubscribe callbacks for every subscription this handler
+        # made, so a config-entry reload can drop them (otherwise the old
+        # handler keeps receiving messages next to the new one).
+        self._unsubs: list = []
+
+        # Broker loopback: entity + the token of the message in flight.
+        self.broker_status_entity = None
+        self._loopback_token: str | None = None
+        self._closed = False
 
         # Persistent storage for user-set outputs (switches, selects)
         self.store = Store(hass, 1, "irv_state.json")
@@ -273,9 +287,55 @@ class IRVMQTTHandler:
     # -------------------------------------------------------------------
 
     async def async_subscribe(self):
-        await mqtt.async_subscribe(self.hass, TOPIC_DISCOVERY_WILDCARD, self._on_discovery_message)
-        await mqtt.async_subscribe(self.hass, TOPIC_STATUS, self._on_status_message)
-        await mqtt.async_subscribe(self.hass, TOPIC_PING, self._on_ping_message)
+        for topic, cb in (
+            (TOPIC_DISCOVERY_WILDCARD, self._on_discovery_message),
+            (TOPIC_STATUS, self._on_status_message),
+            (TOPIC_PING, self._on_ping_message),
+            (TOPIC_LOOPBACK, self._on_loopback_message),
+        ):
+            self._unsubs.append(await mqtt.async_subscribe(self.hass, topic, cb))
+
+    async def _on_loopback_message(self, msg):
+        # Only our own message in flight counts, not stale/foreign ones.
+        if self._closed or self._loopback_token is None:
+            return
+        if _decode(msg.payload) != self._loopback_token:
+            return
+        self._loopback_token = None
+        if self.broker_status_entity is not None:
+            self.broker_status_entity.set_state(True)
+
+    async def async_send_loopback(self, _now=None):
+        """Turn the broker status off, then send a token on the loopback
+        topic. It turns back on when that token arrives again."""
+        if self._closed:
+            return
+        token = uuid.uuid4().hex
+        self._loopback_token = token
+        if self.broker_status_entity is not None:
+            self.broker_status_entity.set_state(False)
+        try:
+            await mqtt.async_publish(self.hass, TOPIC_LOOPBACK, token, qos=0, retain=False)
+        except Exception as err:  # noqa: BLE001 - broker down is exactly what we report
+            _LOGGER.debug("IRV: loopback publish failed: %s", err)
+
+    async def async_refresh_after_setup(self):
+        """After (re)load: once discovery has built the entities, run a
+        loopback and ask every board for check + data. Discovery itself is
+        retained, so it is not requested."""
+        await asyncio.sleep(REFRESH_DELAY_S)
+        if self._closed:
+            return
+        await self.async_send_loopback()
+        await self.publish("check", "ALL", retain=False, qos=1)
+        await self.publish("give", "ALL", retain=False, qos=1)
+
+    def shutdown(self):
+        """Drop every MQTT subscription (called when the config entry unloads)."""
+        self._closed = True
+        for unsub in self._unsubs:
+            unsub()
+        self._unsubs.clear()
 
     async def _on_discovery_message(self, msg):
         topic = msg.topic
@@ -335,6 +395,8 @@ class IRVMQTTHandler:
     # -------------------------------------------------------------------
 
     async def _handle_discovery(self, board: str, payload: str):
+        if self._closed:
+            return
         data = self._decode_json_object(payload, f"'discovery/{board}'")
         if data is None:
             return
@@ -344,7 +406,9 @@ class IRVMQTTHandler:
         is_new_board = board not in self.known_boards
         if is_new_board:
             self.known_boards.add(board)
-            await mqtt.async_subscribe(self.hass, data_topic(board), self._make_report_callback(board))
+            self._unsubs.append(
+                await mqtt.async_subscribe(self.hass, data_topic(board), self._make_report_callback(board))
+            )
 
         known = self.peripherals.setdefault(board, {})
         new_peripherals = [p for p in peripherals if p.name not in known]

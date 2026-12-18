@@ -1,7 +1,10 @@
 """Binary sensor platform for IRV."""
 from __future__ import annotations
 
-from homeassistant.components.binary_sensor import BinarySensorEntity
+from homeassistant.components.binary_sensor import (
+    BinarySensorDeviceClass,
+    BinarySensorEntity,
+)
 
 from .const import DOMAIN
 from .peripheral import Peripheral
@@ -58,7 +61,31 @@ class IRVStatusBinarySensor(BinarySensorEntity):
         self.async_write_ha_state()
 
 
+class IRVBrokerStatusBinarySensor(BinarySensorEntity):
+    """MQTT broker loopback: off when a test message is sent, on when it
+    comes back."""
+
+    _attr_device_class = BinarySensorDeviceClass.CONNECTIVITY
+
+    def __init__(self):
+        self._attr_name = "MQTT Broker Status"
+        self._attr_unique_id = "irv_mqtt_broker_status"
+        self._state = False
+
+    @property
+    def is_on(self):
+        return self._state
+
+    def set_state(self, state: bool):
+        if self.hass is None:
+            return
+        self._state = state
+        self.async_write_ha_state()
+
+
 async def async_setup_entry(hass, entry, async_add_entities):
     handler = hass.data[DOMAIN]["handler"]
     handler.add_binary_sensor_entities = async_add_entities
-    async_add_entities([])
+    broker = IRVBrokerStatusBinarySensor()
+    handler.broker_status_entity = broker
+    async_add_entities([broker])
